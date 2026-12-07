@@ -28,6 +28,7 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      * Run this to kick off once.
      *
      * @command drupal-env:enable-scaffold
+     * @hidden
      */
     public function enableScaffoldCommand(SymfonyStyle $io): void
     {
@@ -54,6 +55,7 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      * Make sure that the orchestration files can be executed.
      *
      * @command drupal-env:allow-orchestration-files-to-execute
+     * @hidden
      */
     public function allowOrchestrationFilesToExecute(SymfonyStyle $io): void
     {
@@ -74,6 +76,7 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      * easier to update the content without appending multiple times.
      *
      * @command drupal-env:scaffold-append
+     * @hidden
      */
     public function drupalEnvScaffoldAppend(SymfonyStyle $io): void
     {
@@ -136,6 +139,7 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      * found.
      *
      * @command drupal-env:upgrade-3x
+     * @hidden
      */
     public function upgrade3x(SymfonyStyle $io): ResultData
     {
@@ -177,6 +181,7 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      * Finds all pre or post drupal scaffold commands and runs them.
      *
      * @command drupal-env:drupal-scaffold-cmd
+     * @hidden
      */
     public function drupalEnvPreDrupalScaffoldCmd(string $pre_or_post): void {
         if (!in_array($pre_or_post, ['pre', 'post'])) {

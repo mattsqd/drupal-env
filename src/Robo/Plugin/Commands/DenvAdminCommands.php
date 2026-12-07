@@ -63,20 +63,17 @@ class DenvAdminCommands extends Tasks
         ];
         $rows = [];
         foreach ($locals as $key => $options) {
-            $post_install_commands = ["./robo.sh drupal-env-$key:enable-scaffold", "vendor/bin/robo denv-admin:local-setup --env=$key"];
             $rows[$key] = [
                 $options['name'],
                 $options['installed'],
                 $options['package'],
-                implode(', ', $post_install_commands),
                 $options['description'],
             ];
         }
         $table = $io->createTable();
-        $table->setHeaders(['Name', 'Installed', 'Package', 'Post Install Commands', 'Description']);
+        $table->setHeaders(['Name', 'Installed', 'Package', 'Description']);
         $table->setRows($rows);
-        $table->setColumnMaxWidth(3, 10);
-        $table->setColumnMaxWidth(4, 25);
+        $table->setColumnMaxWidth(3, 25);
         $table->render();
         $not_installed = array_filter($locals, static function (string $key) use ($locals) {
             return $locals[$key]['installed'] === 'Not installed';
