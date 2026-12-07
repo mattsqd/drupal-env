@@ -52,6 +52,28 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
     }
 
     /**
+     * The Composer package name of a name from allowedDrupalEnvPluginNames().
+     */
+    protected static function pluginPackageName(string $pluginName): string
+    {
+        return rtrim('mattsqd/drupal-env-' . $pluginName, '-');
+    }
+
+    /**
+     * Whether the site lets this plugin scaffold.
+     *
+     * Being in allowedDrupalEnvPluginNames() is not enough: the site must also
+     * list the package in extra.drupal-scaffold.allowed-packages, the same
+     * consent drupal/core-composer-scaffold asks for. This gates both the file
+     * appends and the pre/post scaffold commands.
+     */
+    protected function isPluginScaffoldAllowed(string $pluginName): bool
+    {
+        $allowed = $this->getComposerJson()['extra']['drupal-scaffold']['allowed-packages'] ?? [];
+        return in_array(self::pluginPackageName($pluginName), $allowed, true);
+    }
+
+    /**
      * Make sure that the orchestration files can be executed.
      *
      * @command drupal-env:allow-orchestration-files-to-execute
@@ -80,16 +102,11 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      */
     public function drupalEnvScaffoldAppend(SymfonyStyle $io): void
     {
-        $root_composer = $this->getComposerJson();
-        $drupal_scaffold_allowed = $root_composer['extra']['drupal-scaffold']['allowed-packages'] ?? [];
-        foreach (self::allowedDrupalEnvPluginNames() as $packageName) {
-            $packageName = rtrim('mattsqd/drupal-env-' . $packageName, '-');
-            // It may be hardcoded as allowed by drupal env, but to scaffold
-            // it must be enabled in the same way that other packages are
-            // allowed.
-            if (!in_array($packageName, $drupal_scaffold_allowed)) {
+        foreach (self::allowedDrupalEnvPluginNames() as $pluginName) {
+            if (!$this->isPluginScaffoldAllowed($pluginName)) {
                 continue;
             }
+            $packageName = self::pluginPackageName($pluginName);
             if (!InstalledVersions::isInstalled($packageName)) {
                 continue;
             }
@@ -97,8 +114,6 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
             $composer = json_decode(file_get_contents($installPath . '/composer.json'), true);
             $appending = $composer['extra']['drupal-env']['file-mapping'] ?? [];
             if (empty($appending)) {
-                var_dump($packageName);
-                var_dump('No files to append to.');
                 continue;
             }
             $this->say("$packageName: Looking for files that need to be appended to...");
@@ -198,13 +213,16 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      *
      * @throws \Exception
      */
-    function runScaffoldScriptCommands(string $type = 'pre'): void
+    protected function runScaffoldScriptCommands(string $type = 'pre'): void
     {
         if (!in_array($type, ['pre', 'post'])) {
             throw new \Exception('Type must be either pre or post');
         }
 
         foreach (self::allowedDrupalEnvPluginNames() as $name) {
+            if (!$this->isPluginScaffoldAllowed($name)) {
+                continue;
+            }
             $name = ucfirst($name);
             $call_array = [sprintf('DrupalEnv%s\Robo\Plugin\Commands\DrupalEnv%sCommands', $name, $name), $type . 'ScaffoldCommand'];
             if (method_exists(...$call_array)) {
