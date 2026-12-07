@@ -4,6 +4,9 @@ namespace DrupalEnv\Robo\Plugin\Commands;
 
 use Composer\InstalledVersions;
 use Drupal\Component\Utility\Crypt;
+use DrupalEnv\Upgrade\GitTracked;
+use DrupalEnv\Upgrade\Upgrade3x;
+use Robo\ResultData;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
@@ -25,6 +28,7 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      * Run this to kick off once.
      *
      * @command drupal-env:enable-scaffold
+     * @hidden
      */
     public function enableScaffoldCommand(SymfonyStyle $io): void
     {
@@ -48,9 +52,32 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
     }
 
     /**
+     * The Composer package name of a name from allowedDrupalEnvPluginNames().
+     */
+    protected static function pluginPackageName(string $pluginName): string
+    {
+        return rtrim('mattsqd/drupal-env-' . $pluginName, '-');
+    }
+
+    /**
+     * Whether the site lets this plugin scaffold.
+     *
+     * Being in allowedDrupalEnvPluginNames() is not enough: the site must also
+     * list the package in extra.drupal-scaffold.allowed-packages, the same
+     * consent drupal/core-composer-scaffold asks for. This gates both the file
+     * appends and the pre/post scaffold commands.
+     */
+    protected function isPluginScaffoldAllowed(string $pluginName): bool
+    {
+        $allowed = $this->getComposerJson()['extra']['drupal-scaffold']['allowed-packages'] ?? [];
+        return in_array(self::pluginPackageName($pluginName), $allowed, true);
+    }
+
+    /**
      * Make sure that the orchestration files can be executed.
      *
      * @command drupal-env:allow-orchestration-files-to-execute
+     * @hidden
      */
     public function allowOrchestrationFilesToExecute(SymfonyStyle $io): void
     {
@@ -71,19 +98,15 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      * easier to update the content without appending multiple times.
      *
      * @command drupal-env:scaffold-append
+     * @hidden
      */
     public function drupalEnvScaffoldAppend(SymfonyStyle $io): void
     {
-        $root_composer = $this->getComposerJson();
-        $drupal_scaffold_allowed = $root_composer['extra']['drupal-scaffold']['allowed-packages'] ?? [];
-        foreach (self::allowedDrupalEnvPluginNames() as $packageName) {
-            $packageName = rtrim('mattsqd/drupal-env-' . $packageName, '-');
-            // It may be hardcoded as allowed by drupal env, but to scaffold
-            // it must be enabled in the same way that other packages are
-            // allowed.
-            if (!in_array($packageName, $drupal_scaffold_allowed)) {
+        foreach (self::allowedDrupalEnvPluginNames() as $pluginName) {
+            if (!$this->isPluginScaffoldAllowed($pluginName)) {
                 continue;
             }
+            $packageName = self::pluginPackageName($pluginName);
             if (!InstalledVersions::isInstalled($packageName)) {
                 continue;
             }
@@ -91,8 +114,6 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
             $composer = json_decode(file_get_contents($installPath . '/composer.json'), true);
             $appending = $composer['extra']['drupal-env']['file-mapping'] ?? [];
             if (empty($appending)) {
-                var_dump($packageName);
-                var_dump('No files to append to.');
                 continue;
             }
             $this->say("$packageName: Looking for files that need to be appended to...");
@@ -123,7 +144,41 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      */
     public static function preScaffoldCommand(): array
     {
-        return [];
+        return ['drupal-env:upgrade-3x'];
+    }
+
+    /**
+     * Check a 2.x site for upgrade blockers, then clean up after 2.x.
+     *
+     * Stops Composer (non-zero exit) and deletes nothing when problems are
+     * found.
+     *
+     * @command drupal-env:upgrade-3x
+     * @hidden
+     */
+    public function upgrade3x(SymfonyStyle $io): ResultData
+    {
+        $root = getcwd();
+        if ($root === false) {
+            $io->error('drupal-env 3.x upgrade check could not determine the current directory.');
+            return new ResultData(1);
+        }
+        $template = InstalledVersions::getInstallPath('mattsqd/drupal-env') . '/scaffolding/Robo/RoboFile.php';
+        $upgrade = new Upgrade3x($root, GitTracked::forRoot($root), $template);
+        $problems = $upgrade->findProblems();
+        if ($problems) {
+            $io->error('drupal-env 3.x upgrade stopped. Nothing was deleted.');
+            $io->table(
+                ['File', 'Line', 'Reason', 'Fix'],
+                array_map(fn($p) => [$p['file'], $p['line'] ?? '', $p['reason'], $p['fix']], $problems)
+            );
+            $io->writeln('See https://github.com/mattsqd/drupal-env#upgrading-from-2x');
+            return new ResultData(1);
+        }
+        foreach ($upgrade->cleanUp() as $line) {
+            $io->writeln($line);
+        }
+        return new ResultData(0);
     }
 
     /**
@@ -141,6 +196,7 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      * Finds all pre or post drupal scaffold commands and runs them.
      *
      * @command drupal-env:drupal-scaffold-cmd
+     * @hidden
      */
     public function drupalEnvPreDrupalScaffoldCmd(string $pre_or_post): void {
         if (!in_array($pre_or_post, ['pre', 'post'])) {
@@ -157,13 +213,16 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
      *
      * @throws \Exception
      */
-    function runScaffoldScriptCommands(string $type = 'pre'): void
+    protected function runScaffoldScriptCommands(string $type = 'pre'): void
     {
         if (!in_array($type, ['pre', 'post'])) {
             throw new \Exception('Type must be either pre or post');
         }
 
         foreach (self::allowedDrupalEnvPluginNames() as $name) {
+            if (!$this->isPluginScaffoldAllowed($name)) {
+                continue;
+            }
             $name = ucfirst($name);
             $call_array = [sprintf('DrupalEnv%s\Robo\Plugin\Commands\DrupalEnv%sCommands', $name, $name), $type . 'ScaffoldCommand'];
             if (method_exists(...$call_array)) {
@@ -171,7 +230,10 @@ class DrupalEnvCommands extends DrupalEnvCommandsBase
                 // This is an abstract method, so it has to be implemented, but
                 // it can be an empty string to skip.
                 foreach ($robo_commands as $robo_command) {
-                    $this->_exec('vendor/bin/robo ' . $robo_command);
+                    $result = $this->_exec('vendor/bin/robo ' . $robo_command);
+                    if (!$result->wasSuccessful()) {
+                        throw new \Exception("vendor/bin/robo $robo_command failed.");
+                    }
                 }
             }
         }
