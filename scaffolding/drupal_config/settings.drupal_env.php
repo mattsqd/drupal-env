@@ -70,6 +70,13 @@ elseif (getenv('IS_DDEV_PROJECT') !== FALSE) {
 }
 
 /**
+ * Config split groups, see ./robo.sh denv-admin:config-splits.
+ */
+if (file_exists($app_root . '/' . $site_path . '/settings.config_split.php')) {
+  include $app_root . '/' . $site_path . '/settings.config_split.php';
+}
+
+/**
  * Load local development override configuration, if available.
  *
  * Create a settings.local.php file to override variables on secondary (staging,

@@ -33,4 +33,10 @@ final class EnvironmentRegistryTest extends TestCase {
     new EnvironmentRegistry(['plain' => PlainClass::class]);
   }
 
+  public function testEnvironmentWithoutBackupMethodsGetsDefaults(): void {
+    self::assertTrue(method_exists(FakeEnvironment::class, 'dbBackup'));
+    self::assertTrue(method_exists(FakeEnvironment::class, 'dbRestore'));
+    self::assertTrue(method_exists(FakeEnvironment::class, 'dbDelete'));
+  }
+
 }
