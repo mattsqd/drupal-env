@@ -76,4 +76,53 @@ abstract class Environment extends Tasks {
   public function afterInit(SymfonyStyle $io): void {
   }
 
+  /**
+   * Back up the database under an id. Defaults to a drush dump.
+   *
+   * @throws \RuntimeException
+   */
+  public function dbBackup(SymfonyStyle $io, string $id, string $dir = ''): void {
+    $path = DbDump::path($id, $dir, getcwd());
+    DbDump::ensureDir($path);
+    $result = $this->taskExec(static::drushCommand(FALSE) . ' sql:dump > ' . escapeshellarg($path))->run();
+    if (!$result->wasSuccessful()) {
+      if (is_file($path)) {
+        unlink($path);
+      }
+      throw new \RuntimeException("Unable to back up the database to $path.");
+    }
+    $io->success("Database backed up to $path.");
+  }
+
+  /**
+   * Restore the database from a backup id. Defaults to a drush dump.
+   *
+   * @throws \RuntimeException
+   */
+  public function dbRestore(SymfonyStyle $io, string $id, string $dir = ''): void {
+    $path = DbDump::path($id, $dir, getcwd());
+    if (!is_file($path)) {
+      throw new \RuntimeException("No database backup found at $path.");
+    }
+    $drush = static::drushCommand(FALSE);
+    if (!$this->taskExec($drush . ' sql:drop -y')->run()->wasSuccessful()
+      || !$this->taskExec($drush . ' sql:cli < ' . escapeshellarg($path))->run()->wasSuccessful()) {
+      throw new \RuntimeException("Unable to restore the database from $path.");
+    }
+    $io->success("Database restored from $path.");
+  }
+
+  /**
+   * Delete a database backup id. Defaults to removing the dump file.
+   *
+   * @throws \RuntimeException
+   */
+  public function dbDelete(SymfonyStyle $io, string $id, string $dir = ''): void {
+    $path = DbDump::path($id, $dir, getcwd());
+    if (is_file($path) && !unlink($path)) {
+      throw new \RuntimeException("Unable to delete $path.");
+    }
+    $io->success("Database backup $id deleted.");
+  }
+
 }

@@ -69,6 +69,9 @@ Environment-backed commands call these methods of the active environment (`Drupa
 |---|---|---|
 | `denv:local-reqs` | `reqs()` | required |
 | `denv:local-init` | `rebuild()`, then `afterInit()` | required |
+| `denv:db-backup` | `dbBackup()` | required (default: drush dump) |
+| `denv:db-restore` | `dbRestore()` | required (default: drush dump) |
+| `denv:db-delete` | `dbDelete()` | required (default: drush dump) |
 | `denv-admin:local-setup` | `isSetUp()` | required |
 | `denv-admin:local-config` | `config()` | required |
 | `denv-admin:local-services-required` | `servicesRequired()` | required |
@@ -82,6 +85,27 @@ Environment-backed commands call these methods of the active environment (`Drupa
 | `denv-admin:solr-config` | `solrConfig()` | `SupportsSolrConfig` |
 
 Replacing a shared flow (such as `denv:local-init` or `denv-admin:local-setup`) or a command that doesn't depend on the environment (such as `denv:site-install`) replaces it for every environment at once.
+
+## Config split groups and capturing config changes from updates
+
+A config split group is the set of [config splits](https://www.drupal.org/project/config_split) that are active together on one environment, such as `local` or `production`.
+
+- `./robo.sh denv-admin:config-splits` asks which environments the site has, which splits each one uses and which is the default, then writes `denvConfigSplits.php` to the project root. If it's missing, it also adds a sample `[web-root]/sites/default/settings.config_split.php`, where you choose the group for each remote environment. Commit both. It never overwrites an existing `settings.config_split.php`.
+- `./robo.sh denv:config-split-group [<group>]` switches your local group, then runs `denv:site-update`. Without a group, it lists the groups. `--reset` goes back to the default, `--no-update` only switches. Your choice is kept in `denvActiveSplit.txt`, which isn't committed.
+
+`./robo.sh denv:config-update-capture` captures the config changes that update hooks make, for every group:
+
+1. It checks that `composer.lock` is up to date and installed, that the site is installed with no pending database updates, and that config is in sync and committed.
+2. On the current code, it imports each group's config and backs up its database with `denv:db-backup`.
+3. It updates code with `--composer` (default `composer update`), or with commands you choose with `--ask`.
+4. For each group, it restores the backup with `denv:db-restore`, runs `updatedb` and exports config. It fails if a group changes config that an earlier group exported differently.
+5. It deletes the backups, puts the site back on the group it started on and runs `denv:site-update`. The exported config is staged in git for review.
+
+- `--stop` stops after the backups, so you can update code yourself. Then run `--continue` to capture, or `--abort` to put the database back and delete the backups. The backups and state are kept in `.config-update-capture/` until then.
+- If anything fails, the database is put back how it started. If it can't be, the backups are kept as if stopped, so `--continue` or `--abort` still works.
+- While it runs, the cache is kept in the database (appended to `settings.local.php`), so each backup restores its own cache.
+- Without `denvConfigSplits.php`, it captures the site once, as a single group, without switching splits.
+- It only acts on the active local environment. `--env` naming any other environment is refused.
 
 ## Upgrading from 2.x
 

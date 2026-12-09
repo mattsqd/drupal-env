@@ -46,3 +46,6 @@ Thumbs.db
 roboConfDrupalEnv.local.yml
 # ./php.sh bin path
 .php.env
+# Local config split state and config update capture
+/denvActiveSplit.txt
+/.config-update-capture/
