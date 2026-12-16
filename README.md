@@ -98,7 +98,7 @@ A config split group is the set of [config splits](https://www.drupal.org/projec
 1. It checks that `composer.lock` is up to date and installed, that the site is installed with no pending database updates, and that config is in sync and committed.
 2. On the current code, it imports each group's config and backs up its database with `denv:db-backup`.
 3. It updates code with `--composer` (default `composer update`), or with commands you choose with `--ask`.
-4. For each group, it restores the backup with `denv:db-restore`, runs `updatedb` and exports config. It fails if a group changes config that an earlier group exported differently.
+4. For each group, it restores the backup with `denv:db-restore`, runs `updatedb`, saves the changed config again so its values and key order match the config schema, and exports config. It fails if a group changes config that an earlier group exported differently.
 5. It deletes the backups, puts the site back on the group it started on and runs `denv:site-update`. The exported config is staged in git for review.
 
 - `--stop` stops after the backups, so you can update code yourself. Then run `--continue` to capture, or `--abort` to put the database back and delete the backups. The backups and state are kept in `.config-update-capture/` until then.
