@@ -117,6 +117,8 @@ trait ConfigUpdateCaptureTrait
             'ids' => [],
             'backed_up' => [],
             'config_dirs' => $config_dirs,
+            // Set once the database is backed up as it started.
+            'before_id' => null,
         ];
         foreach ($state['groups'] as $group) {
             $state['ids'][$group ?? ''] = $group === null ? 'config-update-capture-' . date('YmdHis') : "config-update-capture-$group-" . date('YmdHis');
@@ -130,6 +132,14 @@ trait ConfigUpdateCaptureTrait
             // backup and would keep another database's cache, and drush cr
             // after each restore can fail on new code before updb has run.
             $this->captureDatabaseCache($io, true);
+            // Checked again now that config is read from the database. The
+            // first check may have read a stale cache, such as Redis.
+            $this->assertConfigInSync("Config differs from the sync directory once the site's own cache is not used, export or import it before capturing updates");
+            // Before any import, so a failed one can be undone.
+            $io->section('Back up the database before importing config');
+            $before_id = 'config-update-capture-' . date('YmdHis') . '-before';
+            $this->captureDbStep('backup', $before_id);
+            $state['before_id'] = $before_id;
             foreach ($state['groups'] as $group) {
                 $io->section('Back up ' . $this->captureGroupLabel($group) . ' on the current code');
                 if ($group !== null) {
@@ -181,6 +191,9 @@ trait ConfigUpdateCaptureTrait
             }
             $this->captureDbStep('restore', $state['ids'][$group ?? '']);
             $this->execOrFail('./drush.sh updb -y');
+            // Otherwise config that update hooks saved without using the
+            // schema would be exported in a form that importing it changes.
+            $this->execOrFail('./drush.sh php:script ' . escapeshellarg($this->captureScriptPath('resave-config.php')));
             $this->execOrFail('./drush.sh cex -y');
             $this->assertConfigInSync(ucfirst($this->captureGroupLabel($group)) . "'s exported config does not match its database, check how its splits are configured");
             // Earlier groups are staged, so unstaged changes to tracked files
@@ -215,11 +228,9 @@ trait ConfigUpdateCaptureTrait
     }
 
     /**
-     * Restore the backup of the split group the site started on.
+     * Restore the database as it was before the capture imported config.
      *
-     * Config was in sync when the capture started, so this backup is the
-     * site as it started. Without it, the backups failed on the first group's
-     * import, which changed nothing since config was in sync.
+     * Without that backup, the capture failed before importing anything.
      *
      * @param \Symfony\Component\Console\Style\SymfonyStyle $io
      * @param array $state
@@ -234,7 +245,10 @@ trait ConfigUpdateCaptureTrait
         $start = $state['start_group'];
         $io->section($start === null ? 'Return the site to how it started' : "Return the site to the '$start' split group it started on");
         $this->captureSetStartGroup($io, $state);
-        if (in_array($start, $state['backed_up'], true)) {
+        if (isset($state['before_id'])) {
+            $this->captureDbStep('restore', $state['before_id']);
+        } elseif (in_array($start, $state['backed_up'], true)) {
+            // State saved by a version without before_id.
             $this->captureDbStep('restore', $state['ids'][$start ?? '']);
         }
     }
@@ -330,6 +344,9 @@ trait ConfigUpdateCaptureTrait
         foreach ($state['backed_up'] as $group) {
             // A failed delete does not stop the cleanup.
             $this->runStep('denv:db-delete', [$state['ids'][$group ?? ''], '--dir=' . self::CAPTURE_DIR]);
+        }
+        if (isset($state['before_id'])) {
+            $this->runStep('denv:db-delete', [$state['before_id'], '--dir=' . self::CAPTURE_DIR]);
         }
         if (is_dir(self::CAPTURE_DIR)) {
             $this->_deleteDir(self::CAPTURE_DIR);
